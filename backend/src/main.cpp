@@ -6,7 +6,7 @@
 #include <chrono>
 #include "ApiController.h"
 
-int main(int argc, char** argv) {
+int main(int, char** argv) {
   try {
     auto projectRoot = std::filesystem::current_path();
     if (!std::filesystem::exists(projectRoot / "backend") && std::filesystem::exists(std::filesystem::absolute(argv[0]).parent_path().parent_path() / "backend")) {

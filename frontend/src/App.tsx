@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useParams } from 'react-router-dom'
 import { Activity, ArrowRight, Clock3, Download, FileText, FolderUp, Home, Link2, Moon, Settings, Sun, UploadCloud, Users } from 'lucide-react'
 import './App.css'
+import './premium.css'
 
 const API = import.meta.env.VITE_API_URL || ''
 
@@ -24,12 +25,12 @@ function Shell({ children }: { children: React.ReactNode }) {
     <aside className="sidebar">
       <Link className="brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link>
       <nav>
-        <NavLink to="/" end><Home size={18}/>Home</NavLink>
-        <NavLink to="/shares"><Link2 size={18}/>My Shares</NavLink>
-        <NavLink to="/received"><Download size={18}/>Received Files</NavLink>
-        <NavLink to="/contacts"><Users size={18}/>Contacts</NavLink>
-        <NavLink to="/activity"><Activity size={18}/>Activity</NavLink>
-        <NavLink to="/settings"><Settings size={18}/>Settings</NavLink>
+        <NavLink to="/" end><Home size={18}/><span>Home</span></NavLink>
+        <NavLink to="/shares"><Link2 size={18}/><span>My Shares</span></NavLink>
+        <NavLink to="/received"><Download size={18}/><span>Received</span></NavLink>
+        <NavLink to="/contacts"><Users size={18}/><span>Contacts</span></NavLink>
+        <NavLink to="/activity"><Activity size={18}/><span>Activity</span></NavLink>
+        <NavLink to="/settings"><Settings size={18}/><span>Settings</span></NavLink>
       </nav>
       <button className="theme-button" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}<span>{dark ? 'Light' : 'Dark'} mode</span></button>
     </aside>
@@ -67,6 +68,7 @@ function Dashboard() {
   const [message, setMessage] = useState('')
   const [dragging, setDragging] = useState(false)
   const [expiration, setExpiration] = useState('24h')
+  const [shareLink, setShareLink] = useState('')
 
   async function loadFiles() {
     const response = await fetch(`${API}/api/v1/files`)
@@ -92,10 +94,11 @@ function Dashboard() {
     const link = `${window.location.origin}/share/${data.token}`
     await navigator.clipboard?.writeText(link)
     setMessage('Share link copied')
+    setShareLink(link)
   }
 
   return <Shell><header className="page-header"><div><p className="overline">Good to see you</p><h1>Your dashboard</h1></div><Link className="primary small" to="/upload"><UploadCloud size={17}/>Share files</Link></header>
-    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="expiration-control">Expires<select value={expiration} onChange={event => setExpiration(event.target.value)}><option value="view_once">View once</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option><option value="7d">7 days</option></select></label><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}</div>
+    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="expiration-control">Expires<select value={expiration} onChange={event => setExpiration(event.target.value)}><option value="view_once">View once</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option><option value="7d">7 days</option></select></label><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}{shareLink && <div className="share-success"><div><span>Share link ready</span><small>{shareLink}</small></div><button type="button" className="secondary-button small" onClick={() => navigator.clipboard?.writeText(shareLink)}>Copy</button><button type="button" className="share-dismiss" aria-label="Dismiss share link" onClick={() => setShareLink('')}>×</button></div>}</div>
       <div className="retention-card"><p className="overline">Storage activity</p><h2>Nothing permanent</h2><div className="meter"><span/></div><div className="retention-stats"><div><strong>{files.length}</strong><span>Active files</span></div><div><strong>24h</strong><span>Default expiry</span></div></div></div></section>
     <section className="content-section"><div className="section-heading"><div><p className="overline">Recent activity</p><h2>Recent shares</h2></div><Link to="/shares">View all</Link></div>{files.length === 0 ? <div className="empty-state"><FolderUp/><h3>No shares yet</h3><p>Upload a file to create your first temporary share.</p></div> : <div className="file-table">{files.map(file => <div className="file-row" key={file.id}><div className="file-icon"><FileText/></div><div className="file-name"><strong>{file.original_name}</strong><span>{formatSize(file.size_bytes)} · uploaded</span></div><button className="secondary-button small" onClick={() => createShare(file.id)}><Link2 size={15}/>Share</button></div>)}</div>}</section>
   </Shell>
