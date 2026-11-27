@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dropx}
+      POSTGRES_USER: ${POSTGRES_USER:-dropx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dropx}
+    ports:
+      - "5432:5432"
+    volumes:
+      - dropx_postgres:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://dropx:dropx@postgres:5432/dropx}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      DROPX_PORT: ${DROPX_PORT:-8080}
+      DROPX_STORAGE_ROOT: /var/lib/dropx/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    volumes:
+      - dropx_storage:/var/lib/dropx/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../infrastructure/docker/frontend.Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  dropx_postgres:
+  dropx_storage:

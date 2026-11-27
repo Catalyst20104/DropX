@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #15171a;
+  --muted: #6f747c;
+  --surface: #ffffff;
+  --surface-soft: #f6f7f9;
+  --border: #e7e9ed;
+  --accent: #635bff;
+  --accent-hover: #5148e5;
+  --success: #16866b;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--surface-soft);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="dark"] {
+  --ink: #f2f3f5;
+  --muted: #a6abb4;
+  --surface: #17191d;
+  --surface-soft: #101216;
+  --border: #292c33;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; }
+a { color: inherit; }

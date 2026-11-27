@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react'
+import { BrowserRouter, Link, NavLink, Route, Routes, useParams } from 'react-router-dom'
+import { Activity, ArrowRight, Clock3, Download, FileText, FolderUp, Home, Link2, Moon, Settings, Sun, UploadCloud, Users } from 'lucide-react'
+import './App.css'
+
+const API = import.meta.env.VITE_API_URL || ''
+
+type FileItem = { id: string; original_name: string; mime_type: string; size_bytes: number; status: string; expires_at: string }
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  const [dark, setDark] = useState(localStorage.getItem('dropx-theme') === 'dark')
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    localStorage.setItem('dropx-theme', dark ? 'dark' : 'light')
+  }, [dark])
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <Link className="brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link>
+      <nav>
+        <NavLink to="/" end><Home size={18}/>Home</NavLink>
+        <NavLink to="/shares"><Link2 size={18}/>My Shares</NavLink>
+        <NavLink to="/received"><Download size={18}/>Received Files</NavLink>
+        <NavLink to="/contacts"><Users size={18}/>Contacts</NavLink>
+        <NavLink to="/activity"><Activity size={18}/>Activity</NavLink>
+        <NavLink to="/settings"><Settings size={18}/>Settings</NavLink>
+      </nav>
+      <button className="theme-button" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}<span>{dark ? 'Light' : 'Dark'} mode</span></button>
+    </aside>
+    <main className="main-area">{children}</main>
+  </div>
+}
+
+function Landing() {
+  return <div className="landing">
+    <header className="landing-nav"><Link className="brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link><div><Link to="/login" className="text-link">Sign in</Link><Link to="/dashboard" className="primary small">Start sharing</Link></div></header>
+    <section className="hero-section">
+      <div className="hero-copy"><div className="eyebrow">Temporary. Private. Effortless.</div><h1>Share anything.<br/><span>Keep nothing.</span></h1><p>Send photos, videos, documents and more. No permanent storage clutter. Just effortless sharing, on your terms.</p><div className="hero-actions"><Link to="/dashboard" className="primary">Start sharing <ArrowRight size={18}/></Link><a href="#how" className="secondary-button">Explore how it works</a></div></div>
+      <div className="hero-visual"><div className="transfer-card"><div className="transfer-head"><span className="status-dot"/>Ready to share</div><div className="transfer-file"><div className="file-icon"><FileText/></div><div><strong>summer-camp.mov</strong><small>248 MB · Video</small></div></div><div className="progress"><span/></div><div className="transfer-foot"><span>Expires in 24 hours</span><strong>Completed</strong></div></div></div>
+    </section>
+    <section id="how" className="feature-strip"><article><FolderUp/><h3>Drop it</h3><p>Choose one file or add a whole batch.</p></article><article><Clock3/><h3>Set the timer</h3><p>Choose exactly how long access lasts.</p></article><article><Link2/><h3>Share securely</h3><p>Send a private link or share with a contact.</p></article></section>
+  </div>
+}
+
+function AuthPage({ mode }: { mode: 'login' | 'register' }) {
+  const [username, setUsername] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  function onSubmit(event: React.FormEvent) {
+    event.preventDefault(); setBusy(true); setError('')
+    fetch(`${API}/api/v1/auth/${mode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) })
+      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Authentication failed'); localStorage.setItem('dropx-token', data.token); localStorage.setItem('dropx-user', data.username); window.location.href = '/dashboard' })
+      .catch(reason => setError(reason.message)).finally(() => setBusy(false))
+  }
+  return <div className="auth-page"><Link className="brand auth-brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link><form className="auth-card" onSubmit={onSubmit}><div className="eyebrow">Welcome to DropX</div><h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1><label>Username<input value={username} onChange={event => setUsername(event.target.value)} placeholder="Choose a username" autoComplete="username" required /></label>{error && <div className="error-message">{error}</div>}<button className="primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button><p>{mode === 'login' ? 'New here?' : 'Already registered?'} <Link to={mode === 'login' ? '/register' : '/login'}>{mode === 'login' ? 'Create account' : 'Sign in'}</Link></p></form></div>
+}
+
+function Dashboard() {
+  const [files, setFiles] = useState<FileItem[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [message, setMessage] = useState('')
+  const [dragging, setDragging] = useState(false)
+
+  async function loadFiles() {
+    const response = await fetch(`${API}/api/v1/files`)
+    if (response.ok) setFiles(await response.json())
+  }
+  useEffect(() => { loadFiles() }, [])
+
+  async function uploadFiles(selected: FileList | null) {
+    if (!selected?.length) return
+    setUploading(true); setMessage('')
+    for (const file of Array.from(selected)) {
+      const form = new FormData(); form.append('file', file)
+      const response = await fetch(`${API}/api/v1/files/upload`, { method: 'POST', body: form })
+      if (!response.ok) { setMessage(`Failed to upload ${file.name}`); continue }
+    }
+    setUploading(false); await loadFiles(); setMessage('Upload complete')
+  }
+
+  async function createShare(fileId: string) {
+    const response = await fetch(`${API}/api/v1/files/${fileId}/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permission: 'download' }) })
+    if (!response.ok) return
+    const data = await response.json()
+    const link = `${window.location.origin}/share/${data.token}`
+    await navigator.clipboard?.writeText(link)
+    setMessage('Share link copied')
+  }
+
+  return <Shell><header className="page-header"><div><p className="overline">Good to see you</p><h1>Your dashboard</h1></div><Link className="primary small" to="/upload"><UploadCloud size={17}/>Share files</Link></header>
+    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}</div>
+      <div className="retention-card"><p className="overline">Storage activity</p><h2>Nothing permanent</h2><div className="meter"><span/></div><div className="retention-stats"><div><strong>{files.length}</strong><span>Active files</span></div><div><strong>24h</strong><span>Default expiry</span></div></div></div></section>
+    <section className="content-section"><div className="section-heading"><div><p className="overline">Recent activity</p><h2>Recent shares</h2></div><Link to="/shares">View all</Link></div>{files.length === 0 ? <div className="empty-state"><FolderUp/><h3>No shares yet</h3><p>Upload a file to create your first temporary share.</p></div> : <div className="file-table">{files.map(file => <div className="file-row" key={file.id}><div className="file-icon"><FileText/></div><div className="file-name"><strong>{file.original_name}</strong><span>{formatSize(file.size_bytes)} · uploaded</span></div><button className="secondary-button small" onClick={() => createShare(file.id)}><Link2 size={15}/>Share</button></div>)}</div>}</section>
+  </Shell>
+}
+
+function UploadPage() { return <Shell><DashboardUpload /></Shell> }
+function DashboardUpload() { return <Dashboard /> }
+
+function SimplePage({ title, copy }: { title: string; copy: string }) {
+  return <Shell><header className="page-header"><div><p className="overline">DropX</p><h1>{title}</h1></div></header><div className="empty-state large"><FolderUp/><h3>{copy}</h3><p>Content for this section will appear when you add data.</p></div></Shell>
+}
+
+function PublicShare() {
+  const { token } = useParams()
+  const [file, setFile] = useState<any>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { fetch(`${API}/api/v1/public/shares/${token}`).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Share unavailable'); setFile(data) }).catch(reason => setError(reason.message)) }, [token])
+  if (error) return <div className="share-page"><div className="share-card expired"><Clock3/><h1>Share unavailable</h1><p>{error}</p><Link className="primary small" to="/">Back to DropX</Link></div></div>
+  if (!file) return <div className="share-page"><div className="share-card"><p>Validating secure link…</p></div></div>
+  return <div className="share-page"><div className="share-card"><div className="file-icon large"><FileText/></div><p className="overline">Shared with you</p><h1>{file.original_name}</h1><p>{formatSize(file.size_bytes)} · Expires {new Date(file.expires_at).toLocaleString()}</p><a className="primary" href={`${API}/api/v1/public/shares/${token}/download`}><Download size={18}/>Download file</a></div></div>
+}
+
+function NotFound() { return <div className="auth-page"><div className="auth-card"><h1>404</h1><p>That page could not be found.</p><Link className="primary" to="/">Go home</Link></div></div> }
+
+export default function App() {
+  return <BrowserRouter><Routes>
+    <Route path="/" element={<Landing />} />
+    <Route path="/login" element={<AuthPage mode="login" />} />
+    <Route path="/register" element={<AuthPage mode="register" />} />
+    <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/upload" element={<UploadPage />} />
+    <Route path="/shares" element={<SimplePage title="My Shares" copy="No active shares" />} />
+    <Route path="/received" element={<SimplePage title="Received Files" copy="No received files" />} />
+    <Route path="/contacts" element={<SimplePage title="Contacts" copy="Your contact list is empty" />} />
+    <Route path="/activity" element={<SimplePage title="Activity" copy="No recent activity" />} />
+    <Route path="/settings" element={<SimplePage title="Settings" copy="Account settings" />} />
+    <Route path="/share/:token" element={<PublicShare />} />
+    <Route path="*" element={<NotFound />} />
+  </Routes></BrowserRouter>
+}
