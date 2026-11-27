@@ -65,3 +65,15 @@ Docker on macOS requires Docker Desktop or another Docker-compatible runtime.
 - Share tokens are random and stored only as SHA-256 hashes.
 - Password/auth hardening and PostgreSQL repository integration remain production follow-up work.
 - Docker Compose includes PostgreSQL and Redis and is ready for expansion.
+
+## Media features
+
+- Server-side MIME signature and extension detection.
+- PDF preview, image preview, audio/video playback, and thumbnails.
+- HTTP Range streaming for seeking (`206 Partial Content`).
+- `ffprobe` media metadata extraction and `ffmpeg` thumbnail generation.
+- Upload expirations: 1 hour, 6 hours, 24 hours, 7 days, or a configured share duration.
+- Server-side download limits and view-one enforcement.
+- Immediate expiry enforcement and a 30-second background cleanup worker.
+
+Install media tools with `brew install ffmpeg` on macOS.

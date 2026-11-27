@@ -5,7 +5,7 @@ import './App.css'
 
 const API = import.meta.env.VITE_API_URL || ''
 
-type FileItem = { id: string; original_name: string; mime_type: string; size_bytes: number; status: string; expires_at: string }
+type FileItem = { id: string; original_name: string; mime_type: string; size_bytes: number; status: string; expires_at: string; thumbnail?: string; media_metadata?: unknown }
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`
@@ -66,6 +66,7 @@ function Dashboard() {
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [expiration, setExpiration] = useState('24h')
 
   async function loadFiles() {
     const response = await fetch(`${API}/api/v1/files`)
@@ -77,7 +78,7 @@ function Dashboard() {
     if (!selected?.length) return
     setUploading(true); setMessage('')
     for (const file of Array.from(selected)) {
-      const form = new FormData(); form.append('file', file)
+      const form = new FormData(); form.append('file', file); form.append('expiration', expiration)
       const response = await fetch(`${API}/api/v1/files/upload`, { method: 'POST', body: form })
       if (!response.ok) { setMessage(`Failed to upload ${file.name}`); continue }
     }
@@ -85,7 +86,7 @@ function Dashboard() {
   }
 
   async function createShare(fileId: string) {
-    const response = await fetch(`${API}/api/v1/files/${fileId}/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permission: 'download' }) })
+    const response = await fetch(`${API}/api/v1/files/${fileId}/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permission: 'download', expiration }) })
     if (!response.ok) return
     const data = await response.json()
     const link = `${window.location.origin}/share/${data.token}`
@@ -94,7 +95,7 @@ function Dashboard() {
   }
 
   return <Shell><header className="page-header"><div><p className="overline">Good to see you</p><h1>Your dashboard</h1></div><Link className="primary small" to="/upload"><UploadCloud size={17}/>Share files</Link></header>
-    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}</div>
+    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="expiration-control">Expires<select value={expiration} onChange={event => setExpiration(event.target.value)}><option value="view_once">View once</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option><option value="7d">7 days</option></select></label><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}</div>
       <div className="retention-card"><p className="overline">Storage activity</p><h2>Nothing permanent</h2><div className="meter"><span/></div><div className="retention-stats"><div><strong>{files.length}</strong><span>Active files</span></div><div><strong>24h</strong><span>Default expiry</span></div></div></div></section>
     <section className="content-section"><div className="section-heading"><div><p className="overline">Recent activity</p><h2>Recent shares</h2></div><Link to="/shares">View all</Link></div>{files.length === 0 ? <div className="empty-state"><FolderUp/><h3>No shares yet</h3><p>Upload a file to create your first temporary share.</p></div> : <div className="file-table">{files.map(file => <div className="file-row" key={file.id}><div className="file-icon"><FileText/></div><div className="file-name"><strong>{file.original_name}</strong><span>{formatSize(file.size_bytes)} · uploaded</span></div><button className="secondary-button small" onClick={() => createShare(file.id)}><Link2 size={15}/>Share</button></div>)}</div>}</section>
   </Shell>
@@ -114,7 +115,20 @@ function PublicShare() {
   useEffect(() => { fetch(`${API}/api/v1/public/shares/${token}`).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Share unavailable'); setFile(data) }).catch(reason => setError(reason.message)) }, [token])
   if (error) return <div className="share-page"><div className="share-card expired"><Clock3/><h1>Share unavailable</h1><p>{error}</p><Link className="primary small" to="/">Back to DropX</Link></div></div>
   if (!file) return <div className="share-page"><div className="share-card"><p>Validating secure link…</p></div></div>
-  return <div className="share-page"><div className="share-card"><div className="file-icon large"><FileText/></div><p className="overline">Shared with you</p><h1>{file.original_name}</h1><p>{formatSize(file.size_bytes)} · Expires {new Date(file.expires_at).toLocaleString()}</p><a className="primary" href={`${API}/api/v1/public/shares/${token}/download`}><Download size={18}/>Download file</a></div></div>
+
+  const streamUrl = `${API}/api/v1/public/shares/${token}/stream`
+  const downloadUrl = `${API}/api/v1/public/shares/${token}/download`
+  const mime = file.mime_type || ''
+  return <div className="share-page"><div className="share-card preview-card">
+    <p className="overline">Shared with you</p><h1>{file.original_name}</h1>
+    {mime.startsWith('image/') && <img className="media-preview" src={streamUrl} alt={file.original_name}/>} 
+    {mime.startsWith('video/') && <video className="media-preview" src={streamUrl} controls preload="metadata"/>}
+    {mime.startsWith('audio/') && <audio className="media-preview audio-preview" src={streamUrl} controls preload="metadata"/>}
+    {mime==='application/pdf' && <iframe className="pdf-preview" src={streamUrl} title={file.original_name}/>} 
+    {!mime.startsWith('image/') && !mime.startsWith('video/') && !mime.startsWith('audio/') && mime!== 'application/pdf' && <div className="file-icon large"><FileText/></div>}
+    <p>{formatSize(file.size_bytes)} · Expires {new Date(file.expires_at).toLocaleString()}</p>
+    <a className="primary" href={downloadUrl}><Download size={18}/>Download file</a>
+  </div></div>
 }
 
 function NotFound() { return <div className="auth-page"><div className="auth-card"><h1>404</h1><p>That page could not be found.</p><Link className="primary" to="/">Go home</Link></div></div> }

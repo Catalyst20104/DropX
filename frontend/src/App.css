@@ -502,6 +502,44 @@
 .expired svg {
   color: #b42318;
 }
+.expiration-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.expiration-control select {
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.preview-card {
+  max-width: 760px;
+}
+.media-preview {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  margin: 18px auto;
+  border-radius: 12px;
+  object-fit: contain;
+  background: #090a0c;
+}
+.audio-preview {
+  height: 54px;
+}
+.pdf-preview {
+  width: 100%;
+  height: min(65vh, 620px);
+  margin: 18px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
 
 @media (max-width: 900px) {
   .app-shell {

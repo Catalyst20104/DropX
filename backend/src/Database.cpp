@@ -21,6 +21,8 @@ bool Database::initialize() {
     CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, owner_id TEXT, original_name TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, storage_key TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'uploaded', created_at TEXT NOT NULL, expires_at TEXT NOT NULL, deleted_at TEXT);
     CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, sender_id TEXT, recipient_id TEXT, token_hash TEXT NOT NULL UNIQUE, permission_type TEXT NOT NULL DEFAULT 'download', max_downloads INTEGER, download_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT);
     CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS media_metadata (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, metadata BLOB, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS thumbnails (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, thumbnail BLOB, created_at TEXT NOT NULL);
   )SQL";
   char* error = nullptr;
   if (sqlite3_exec(db_, schema, nullptr, nullptr, &error) != SQLITE_OK) {
