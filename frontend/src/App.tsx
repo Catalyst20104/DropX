@@ -51,15 +51,66 @@ function Landing() {
 
 function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
   function onSubmit(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
-    fetch(`${API}/api/v1/auth/${mode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) })
-      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Authentication failed'); localStorage.setItem('dropx-token', data.token); localStorage.setItem('dropx-user', data.username); window.location.href = '/dashboard' })
-      .catch(reason => setError(reason.message)).finally(() => setBusy(false))
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+
+    if (mode === 'register' && !email.trim() && !phone.trim()) {
+      setError('Enter an email address or phone number.')
+      setBusy(false)
+      return
+    }
+
+    const payload = mode === 'register'
+      ? { username: username.trim(), email: email.trim(), phone: phone.trim(), password }
+      : { identifier: identifier.trim(), password }
+
+    fetch(`${API}/api/v1/auth/${mode}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then(async response => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Authentication failed')
+        localStorage.setItem('dropx-token', data.token)
+        localStorage.setItem('dropx-user', data.username)
+        window.location.href = '/dashboard'
+      })
+      .catch(reason => setError(reason.message))
+      .finally(() => setBusy(false))
   }
-  return <div className="auth-page"><Link className="brand auth-brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link><form className="auth-card" onSubmit={onSubmit}><div className="eyebrow">Welcome to DropX</div><h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1><label>Username<input value={username} onChange={event => setUsername(event.target.value)} placeholder="Choose a username" autoComplete="username" required /></label>{error && <div className="error-message">{error}</div>}<button className="primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button><p>{mode === 'login' ? 'New here?' : 'Already registered?'} <Link to={mode === 'login' ? '/register' : '/login'}>{mode === 'login' ? 'Create account' : 'Sign in'}</Link></p></form></div>
+
+  return <div className="auth-page">
+    <Link className="brand auth-brand" to="/"><span className="brand-mark">D</span><span>DropX</span></Link>
+    <form className="auth-card" onSubmit={onSubmit}>
+      <div className="eyebrow">Welcome to DropX</div>
+      <h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
+
+      {mode === 'register' ? <>
+        <label>Username<input value={username} onChange={event => setUsername(event.target.value)} placeholder="Choose a username" autoComplete="username" minLength={3} required /></label>
+        <label>Email address<input value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" autoComplete="email" type="email" /></label>
+        <label>Phone number<input value={phone} onChange={event => setPhone(event.target.value)} placeholder="+1 555 000 0000" autoComplete="tel" type="tel" /></label>
+        <small className="field-help">Provide at least one: email or phone number.</small>
+        <label>Password<input value={password} onChange={event => setPassword(event.target.value)} placeholder="At least 8 characters" autoComplete="new-password" type="password" minLength={8} required /></label>
+      </> : <>
+        <label>Username, email, or phone<input value={identifier} onChange={event => setIdentifier(event.target.value)} placeholder="Enter your sign-in identifier" autoComplete="username" required /></label>
+        <label>Password<input value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" type="password" required /></label>
+      </>}
+
+      {error && <div className="error-message" role="alert">{error}</div>}
+      <button className="primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+      <p>{mode === 'login' ? 'New here?' : 'Already registered?'} <Link to={mode === 'login' ? '/register' : '/login'}>{mode === 'login' ? 'Create account' : 'Sign in'}</Link></p>
+    </form>
+  </div>
 }
 
 function Dashboard() {

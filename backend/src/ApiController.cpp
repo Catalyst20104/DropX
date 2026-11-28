@@ -1,5 +1,7 @@
 #include "ApiController.h"
 #include <openssl/sha.h>
+#include <openssl/rand.h>
+#include <argon2.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -88,6 +90,19 @@ void serveFileRange(const drogon::HttpRequestPtr& request,std::function<void(con
   if(start>=size||end>=size||end<start){auto response=drogon::HttpResponse::newHttpResponse();response->setStatusCode(drogon::k416RequestedRangeNotSatisfiable);response->addHeader("Content-Range","bytes */"+std::to_string(size));callback(response);return;}
   auto length=end-start+1; input.seekg(static_cast<std::streamoff>(start)); std::string body(static_cast<size_t>(length),'\0'); input.read(body.data(),static_cast<std::streamsize>(length)); auto response=drogon::HttpResponse::newHttpResponse(); response->setStatusCode(drogon::k206PartialContent);response->setBody(body);response->setContentTypeString(mime);response->addHeader("Accept-Ranges","bytes");response->addHeader("Content-Range","bytes "+std::to_string(start)+"-"+std::to_string(end)+"/"+std::to_string(size));response->addHeader("Content-Length",std::to_string(length));callback(response);
 }
+
+std::string hashPassword(const std::string& password) {
+  unsigned char salt[16];
+  if (RAND_bytes(salt, sizeof(salt)) != 1) return {};
+  char encoded[256];
+  int rc = argon2id_hash_encoded(3, 65536, 4, password.data(), password.size(), salt, sizeof(salt), 32, encoded, sizeof(encoded));
+  return rc == ARGON2_OK ? std::string(encoded) : "";
+}
+
+bool verifyPassword(const std::string& password, const std::string& encoded) {
+  if (encoded.empty()) return false;
+  return argon2id_verify(encoded.c_str(), password.data(), password.size()) == ARGON2_OK;
+}
 } // namespace
 
 ApiController::ApiController(Database& database) : database_(database) {}
@@ -102,18 +117,44 @@ void ApiController::registerRoutes() {
     if (!json || !json->isMember("username") || (*json)["username"].asString().empty()) {
       Json::Value body; body["error"]="Username is required"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
     }
-    auto username=(*json)["username"].asString(); auto id=uuid(); auto token=sha256(id+uuid());
-    if (!database_.execute("INSERT INTO users(id,username,password_hash,created_at) VALUES('"+escapeSql(id)+"','"+escapeSql(username)+"','"+escapeSql(token)+"','"+nowUtc()+"');")) {
-      Json::Value body; body["error"]="Username already exists"; auto response=drogon::HttpResponse::newHttpJsonResponse(body); response->setStatusCode(drogon::k400BadRequest); callback(response); return;
+    if (!json->isMember("password") || (*json)["password"].asString().size()<8) {
+      Json::Value body; body["error"]="Password must be at least 8 characters"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
     }
-    Json::Value body=userJson(id,username); body["token"]=token; callback(drogon::HttpResponse::newHttpJsonResponse(body));
+    auto username=(*json)["username"].asString();
+    auto email=json->isMember("email") ? (*json)["email"].asString() : "";
+    auto phone=json->isMember("phone") ? (*json)["phone"].asString() : "";
+    if (email.empty() && phone.empty()) {
+      Json::Value body; body["error"]="Email or phone number is required"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
+    }
+    auto passwordHash=hashPassword((*json)["password"].asString());
+    if (passwordHash.empty()) {
+      Json::Value body; body["error"]="Unable to secure password"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
+    }
+    auto id=uuid(); auto token=sha256(id+uuid());
+    auto sql="INSERT INTO users(id,username,email,phone,password_hash,created_at) VALUES('"+escapeSql(id)+"','"+escapeSql(username)+"',"+(email.empty()?"NULL":"'"+escapeSql(email)+"'")+","+(phone.empty()?"NULL":"'"+escapeSql(phone)+"'")+",'"+escapeSql(passwordHash)+"','"+nowUtc()+"');";
+    if (!database_.execute(sql)) {
+      Json::Value body; body["error"]="Username, email, or phone already exists"; auto response=drogon::HttpResponse::newHttpJsonResponse(body); response->setStatusCode(drogon::k400BadRequest); callback(response); return;
+    }
+    Json::Value body=userJson(id,username); body["token"]=token; body["email"]=email; body["phone"]=phone; callback(drogon::HttpResponse::newHttpJsonResponse(body));
   }, {drogon::Post});
 
   drogon::app().registerHandler("/api/v1/auth/login", [this](const drogon::HttpRequestPtr& request, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
-    auto json=request->getJsonObject(); if (!json || !json->isMember("username")) { Json::Value body; body["error"]="Username is required"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return; }
-    auto username=(*json)["username"].asString(); auto rows=database_.query("SELECT id,password_hash FROM users WHERE username='"+escapeSql(username)+"' LIMIT 1;");
-    if (rows.empty()) { Json::Value body; body["error"]="User not found"; auto response=drogon::HttpResponse::newHttpJsonResponse(body); response->setStatusCode(drogon::k404NotFound); callback(response); return; }
-    Json::Value body=userJson(rows[0][0],username); body["token"]=rows[0][1]; callback(drogon::HttpResponse::newHttpJsonResponse(body));
+    auto json=request->getJsonObject();
+    if (!json || !json->isMember("identifier") || (*json)["identifier"].asString().empty()) {
+      Json::Value body; body["error"]="Username, email, or phone is required"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
+    }
+    if (!json->isMember("password") || (*json)["password"].asString().empty()) {
+      Json::Value body; body["error"]="Password is required"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return;
+    }
+    auto identifier=(*json)["identifier"].asString();
+    auto password=(*json)["password"].asString();
+    auto escaped=escapeSql(identifier);
+    auto rows=database_.query("SELECT id,username,email,phone,password_hash FROM users WHERE username='"+escaped+"' OR email='"+escaped+"' OR phone='"+escaped+"' LIMIT 1;");
+    if (rows.empty() || rows[0].size()<5 || !verifyPassword(password,rows[0][4])) {
+      Json::Value body; body["error"]="Invalid login credentials"; auto response=drogon::HttpResponse::newHttpJsonResponse(body); response->setStatusCode(drogon::k401Unauthorized); callback(response); return;
+    }
+    auto token=sha256(rows[0][0]+uuid());
+    Json::Value body=userJson(rows[0][0],rows[0][1]); body["token"]=token; body["email"]=rows[0][2]; body["phone"]=rows[0][3]; callback(drogon::HttpResponse::newHttpJsonResponse(body));
   }, {drogon::Post});
 
   drogon::app().registerHandler("/api/v1/files", [this](const drogon::HttpRequestPtr&, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
@@ -170,7 +211,7 @@ void ApiController::registerRoutes() {
     auto expires=nowUtc(expirationSeconds); auto token=uuid()+uuid(); auto tokenHash=sha256(token); auto shareId=uuid();
     auto sql="INSERT INTO shares(id,file_id,token_hash,permission_type,max_downloads,created_at,expires_at) VALUES('"+shareId+"','"+escapeSql(fileId)+"','"+tokenHash+"','"+escapeSql(permission)+"',"+(maxDownloads=="NULL"?"NULL":maxDownloads)+",'"+nowUtc()+"','"+expires+"');";
     if(!database_.execute(sql)) { Json::Value body; body["error"]="Unable to create share"; callback(drogon::HttpResponse::newHttpJsonResponse(body)); return; }
-    Json::Value body; body["id"]=shareId; body["token"]=token; body["expires_at"]=expires; body["permission_type"]=permission; body["max_downloads"]=(maxDownloads=="NULL" ? 0 : std::stoi(maxDownloads)); callback(drogon::HttpResponse::newHttpJsonResponse(body));
+    Json::Value body; body["id"]=shareId; body["token"]=token; body["expires_at"]=expires; body["permission_type"]=permission; body["max_downloads"]=(maxDownloads=="NULL"?0:std::stoi(maxDownloads)); callback(drogon::HttpResponse::newHttpJsonResponse(body));
   }, {drogon::Post});
 
   drogon::app().registerHandler("/api/v1/public/shares/{token}", [this](const drogon::HttpRequestPtr& request, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
