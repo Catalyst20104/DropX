@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useParams } from 'react-router-dom'
-import { Activity, ArrowRight, Clock3, Download, FileText, FolderUp, Home, Link2, Moon, Settings, Sun, UploadCloud, Users } from 'lucide-react'
+import { Activity, ArrowRight, Clock3, Copy, Download, FileText, FolderUp, Home, Image, Link2, MoreHorizontal, Moon, Search, Settings, Sun, UploadCloud, Users, X } from 'lucide-react'
 import './App.css'
 import './premium.css'
+import { SidebarPage } from './SidebarPages'
 
 const API = import.meta.env.VITE_API_URL || ''
 
@@ -115,11 +116,13 @@ function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
 function Dashboard() {
   const [files, setFiles] = useState<FileItem[]>([])
-  const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({})
   const [message, setMessage] = useState('')
   const [dragging, setDragging] = useState(false)
   const [expiration, setExpiration] = useState('24h')
   const [shareLink, setShareLink] = useState('')
+  const [search, setSearch] = useState('')
+  const [selectedFile, setSelectedFile] = useState<FileItem | null>(null)
 
   async function loadFiles() {
     const response = await fetch(`${API}/api/v1/files`)
@@ -127,31 +130,100 @@ function Dashboard() {
   }
   useEffect(() => { loadFiles() }, [])
 
+  function uploadFile(file: File) {
+    return new Promise<boolean>((resolve) => {
+      const xhr = new XMLHttpRequest()
+      const form = new FormData()
+      form.append('file', file)
+      form.append('expiration', expiration)
+      xhr.open('POST', `${API}/api/v1/files/upload`)
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable) {
+          setUploadProgress(current => ({ ...current, [file.name]: Math.round((event.loaded / event.total) * 100) }))
+        }
+      }
+      xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300)
+      xhr.onerror = () => resolve(false)
+      xhr.send(form)
+    })
+  }
+
   async function uploadFiles(selected: FileList | null) {
     if (!selected?.length) return
-    setUploading(true); setMessage('')
+    let failed = 0
     for (const file of Array.from(selected)) {
-      const form = new FormData(); form.append('file', file); form.append('expiration', expiration)
-      const response = await fetch(`${API}/api/v1/files/upload`, { method: 'POST', body: form })
-      if (!response.ok) { setMessage(`Failed to upload ${file.name}`); continue }
+      setUploadProgress(current => ({ ...current, [file.name]: 0 }))
+      if (!(await uploadFile(file))) failed += 1
     }
-    setUploading(false); await loadFiles(); setMessage('Upload complete')
+    await loadFiles()
+    setMessage(failed ? `${failed} upload${failed === 1 ? '' : 's'} failed` : 'Upload complete')
   }
 
   async function createShare(fileId: string) {
     const response = await fetch(`${API}/api/v1/files/${fileId}/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permission: 'download', expiration }) })
-    if (!response.ok) return
+    if (!response.ok) { setMessage('Unable to create share'); return }
     const data = await response.json()
     const link = `${window.location.origin}/share/${data.token}`
-    await navigator.clipboard?.writeText(link)
-    setMessage('Share link copied')
     setShareLink(link)
+    setMessage('Share link ready')
   }
 
-  return <Shell><header className="page-header"><div><p className="overline">Good to see you</p><h1>Your dashboard</h1></div><Link className="primary small" to="/upload"><UploadCloud size={17}/>Share files</Link></header>
-    <section className="dashboard-grid"><div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}><div className="upload-symbol"><UploadCloud/></div><h2>Drop files here</h2><p>or choose files to begin a temporary transfer</p><label className="expiration-control">Expires<select value={expiration} onChange={event => setExpiration(event.target.value)}><option value="view_once">View once</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option><option value="7d">7 days</option></select></label><label className="primary small">Choose files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>{uploading && <p className="muted">Uploading…</p>}{message && <p className="success-message">{message}</p>}{shareLink && <div className="share-success"><div><span>Share link ready</span><small>{shareLink}</small></div><button type="button" className="secondary-button small" onClick={() => navigator.clipboard?.writeText(shareLink)}>Copy</button><button type="button" className="share-dismiss" aria-label="Dismiss share link" onClick={() => setShareLink('')}>×</button></div>}</div>
-      <div className="retention-card"><p className="overline">Storage activity</p><h2>Nothing permanent</h2><div className="meter"><span/></div><div className="retention-stats"><div><strong>{files.length}</strong><span>Active files</span></div><div><strong>24h</strong><span>Default expiry</span></div></div></div></section>
-    <section className="content-section"><div className="section-heading"><div><p className="overline">Recent activity</p><h2>Recent shares</h2></div><Link to="/shares">View all</Link></div>{files.length === 0 ? <div className="empty-state"><FolderUp/><h3>No shares yet</h3><p>Upload a file to create your first temporary share.</p></div> : <div className="file-table">{files.map(file => <div className="file-row" key={file.id}><div className="file-icon"><FileText/></div><div className="file-name"><strong>{file.original_name}</strong><span>{formatSize(file.size_bytes)} · uploaded</span></div><button className="secondary-button small" onClick={() => createShare(file.id)}><Link2 size={15}/>Share</button></div>)}</div>}</section>
+  async function copyShareLink() {
+    if (!shareLink) return
+    await navigator.clipboard?.writeText(shareLink)
+    setMessage('Share link copied')
+  }
+
+  const username = localStorage.getItem('dropx-user') || 'there'
+  const totalSize = files.reduce((total, file) => total + file.size_bytes, 0)
+  const expiringSoon = files.filter(file => {
+    const remaining = new Date(file.expires_at).getTime() - Date.now()
+    return remaining > 0 && remaining <= 24 * 60 * 60 * 1000
+  }).length
+  const visibleFiles = files.filter(file => file.original_name.toLowerCase().includes(search.toLowerCase()))
+
+  return <Shell>
+    <header className="page-header dashboard-header">
+      <div><p className="overline">Temporary workspace</p><h1>Good morning, {username}</h1></div>
+      <div className="header-actions">
+        <label className="dashboard-search"><Search size={16}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search files" /></label>
+        <label className="primary small dashboard-upload-button">Share files<UploadCloud size={17}/><input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>
+      </div>
+    </header>
+
+    <section className="dashboard-summary" aria-label="Workspace summary">
+      <article className="summary-card"><span className="summary-icon coral"><FolderUp size={19}/></span><div><small>Active files</small><strong>{files.length}</strong></div></article>
+      <article className="summary-card"><span className="summary-icon teal"><Clock3 size={19}/></span><div><small>Expiring soon</small><strong>{expiringSoon}</strong></div></article>
+      <article className="summary-card"><span className="summary-icon gold"><Link2 size={19}/></span><div><small>Transfer volume</small><strong>{formatSize(totalSize)}</strong></div></article>
+    </section>
+
+    <section className="dashboard-grid">
+      <div className={dragging ? 'upload-zone dragging' : 'upload-zone'} onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}>
+        <div className="upload-zone-copy">
+          <div className="upload-symbol"><UploadCloud size={23}/></div>
+          <div><h2>Drop files to share</h2><p>Images, video, audio, PDFs and documents</p></div>
+        </div>
+        <div className="upload-zone-controls">
+          <label className="expiration-control">Expires<select value={expiration} onChange={event => setExpiration(event.target.value)}><option value="view_once">View once</option><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option><option value="7d">7 days</option></select></label>
+          <label className="secondary-button small browse-button">Browse files<input type="file" multiple onChange={event => uploadFiles(event.target.files)} hidden /></label>
+        </div>
+        {Object.entries(uploadProgress).length > 0 && <div className="upload-progress-list">{Object.entries(uploadProgress).map(([name, progress]) => <div className="upload-progress-row" key={name}><div><span>{name}</span><strong>{progress}%</strong></div><div className="upload-progress"><span style={{ width: `${progress}%` }}/></div></div>)}</div>}
+        {message && <div className="dashboard-toast" role="status"><span>{message}</span>{shareLink && <button type="button" onClick={copyShareLink}><Copy size={14}/>Copy link</button>}<button type="button" className="toast-close" onClick={() => { setMessage(''); setShareLink('') }} aria-label="Dismiss"><X size={14}/></button></div>}
+      </div>
+
+      <div className="retention-card"><p className="overline">Retention</p><h2>Shared temporarily</h2><p>Every file is removed automatically after its expiry window.</p><div className="retention-orbit"><div><strong>{files.length}</strong><span>active</span></div></div><div className="retention-note"><Clock3 size={15}/><span>Default lifetime: <strong>24 hours</strong></span></div></div>
+    </section>
+
+    <section className="recent-section">
+      <div className="section-heading"><div><p className="overline">Library</p><h2>Recent files</h2></div><Link to="/shares">View all shares <ArrowRight size={15}/></Link></div>
+      {visibleFiles.length === 0 ? <div className="empty-state dashboard-empty"><FolderUp/><h3>{search ? 'No matching files' : 'No files yet'}</h3><p>{search ? 'Try another search term.' : 'Upload a file to create your first temporary share.'}</p></div> : <div className="file-card-grid">{visibleFiles.slice(0,8).map(file => <article className="file-card" key={file.id} onClick={() => setSelectedFile(file)}>
+        <div className="file-card-preview">{file.mime_type.startsWith('image/') ? <Image size={26}/> : <FileText size={26}/>}<button type="button" className="file-more" aria-label="More options" onClick={event => { event.stopPropagation(); setSelectedFile(file) }}><MoreHorizontal size={18}/></button></div>
+        <div className="file-card-body"><h3 title={file.original_name}>{file.original_name}</h3><div className="file-card-meta"><span>{formatSize(file.size_bytes)}</span><span>{new Date(file.expires_at).toLocaleDateString()}</span></div></div>
+        <button type="button" className="file-share-action" onClick={event => { event.stopPropagation(); createShare(file.id) }}><Link2 size={15}/>Share</button>
+      </article>)}</div>}
+    </section>
+
+    {selectedFile && <div className="file-detail-backdrop" onMouseDown={event => { if(event.target===event.currentTarget)setSelectedFile(null) }}><aside className="file-detail-panel" aria-label="File details"><div className="detail-header"><div><p className="overline">File details</p><h2>{selectedFile.original_name}</h2></div><button type="button" onClick={() => setSelectedFile(null)} aria-label="Close"><X size={18}/></button></div><div className="detail-preview">{selectedFile.mime_type.startsWith('image/') ? <Image size={42}/> : <FileText size={42}/>}</div><dl className="detail-list"><div><dt>Size</dt><dd>{formatSize(selectedFile.size_bytes)}</dd></div><div><dt>Expires</dt><dd>{new Date(selectedFile.expires_at).toLocaleString()}</dd></div><div><dt>Type</dt><dd>{selectedFile.mime_type}</dd></div><div><dt>Status</dt><dd><span className="status-badge">Active</span></dd></div></dl><div className="detail-actions"><button type="button" className="primary" onClick={() => createShare(selectedFile.id)}><Link2 size={16}/>Create share</button><a className="secondary-button" href={`${API}/api/v1/files/${selectedFile.id}/download`}><Download size={16}/>Download</a></div></aside></div>}
   </Shell>
 }
 
@@ -159,14 +231,14 @@ function UploadPage() { return <Shell><DashboardUpload /></Shell> }
 function DashboardUpload() { return <Dashboard /> }
 
 function SimplePage({ title, copy }: { title: string; copy: string }) {
-  return <Shell><header className="page-header"><div><p className="overline">DropX</p><h1>{title}</h1></div></header><div className="empty-state large"><FolderUp/><h3>{copy}</h3><p>Content for this section will appear when you add data.</p></div></Shell>
+  return <SidebarPage title={title} emptyTitle={copy} Shell={Shell} />
 }
 
 function PublicShare() {
   const { token } = useParams()
   const [file, setFile] = useState<any>(null)
   const [error, setError] = useState('')
-  useEffect(() => { fetch(`${API}/api/v1/public/shares/${token}`).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Share unavailable'); setFile(data) }).catch(reason => setError(reason.message)) }, [token])
+  useEffect(() => { fetch(`${API}/api/v1/public/shares/${token}`).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Share unavailable'); setFile(data); try { const received=JSON.parse(localStorage.getItem('dropx-received')||'[]'); received.unshift({name:data.original_name,size:data.size_bytes,mime:data.mime_type,expires:data.expires_at,opened:new Date().toISOString()}); localStorage.setItem('dropx-received',JSON.stringify(received.slice(0,50))) } catch {} }).catch(reason => setError(reason.message)) }, [token])
   if (error) return <div className="share-page"><div className="share-card expired"><Clock3/><h1>Share unavailable</h1><p>{error}</p><Link className="primary small" to="/">Back to DropX</Link></div></div>
   if (!file) return <div className="share-page"><div className="share-card"><p>Validating secure link…</p></div></div>
 

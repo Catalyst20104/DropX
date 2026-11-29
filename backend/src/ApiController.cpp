@@ -240,4 +240,24 @@ void ApiController::registerRoutes() {
     auto root=std::filesystem::path(std::getenv("DROPX_STORAGE_ROOT") ? std::getenv("DROPX_STORAGE_ROOT") : "storage/uploads"); auto path=root/"thumbnails"/thumbs[0][0]; if(!std::filesystem::exists(path)) { callback(drogon::HttpResponse::newNotFoundResponse()); return; }
     callback(drogon::HttpResponse::newFileResponse(path.string(),thumbs[0][0],drogon::CT_IMAGE_JPG));
   }, {drogon::Get});
+
+  drogon::app().registerHandler("/api/v1/shares", [this](const drogon::HttpRequestPtr&, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    auto rows=database_.query("SELECT s.id,s.file_id,s.permission_type,s.max_downloads,s.download_count,s.created_at,s.expires_at,s.revoked_at,f.original_name,f.mime_type,f.size_bytes FROM shares s JOIN files f ON f.id=s.file_id WHERE f.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 200;");
+    Json::Value shares(Json::arrayValue);
+    for(const auto& row:rows){Json::Value share;share["id"]=row[0];share["file_id"]=row[1];share["permission_type"]=row[2];share["max_downloads"]=row[3];share["download_count"]=row[4];share["created_at"]=row[5];share["expires_at"]=row[6];share["revoked_at"]=row[7];share["original_name"]=row[8];share["mime_type"]=row[9];share["size_bytes"]=std::stoll(row[10]);shares.append(share);}
+    callback(drogon::HttpResponse::newHttpJsonResponse(shares));
+  }, {drogon::Get});
+
+  drogon::app().registerHandler("/api/v1/shares/{id}", [this](const drogon::HttpRequestPtr& request, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    auto id=pathSegment(request,3);database_.execute("UPDATE shares SET revoked_at='"+nowUtc()+"' WHERE id='"+escapeSql(id)+"' AND revoked_at IS NULL;");Json::Value body;body["revoked"]=true;callback(drogon::HttpResponse::newHttpJsonResponse(body));
+  }, {drogon::Delete});
+
+  drogon::app().registerHandler("/api/v1/contacts", [this](const drogon::HttpRequestPtr& request, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    if(request->method()==drogon::Get){auto rows=database_.query("SELECT id,contact_name,contact_identifier,created_at FROM contacts ORDER BY created_at DESC;");Json::Value contacts(Json::arrayValue);for(const auto& row:rows){Json::Value contact;contact["id"]=row[0];contact["name"]=row[1];contact["identifier"]=row[2];contact["created_at"]=row[3];contacts.append(contact);}callback(drogon::HttpResponse::newHttpJsonResponse(contacts));return;}
+    auto json=request->getJsonObject();if(!json||!json->isMember("name")||!json->isMember("identifier")){Json::Value body;body["error"]="Name and identifier are required";callback(drogon::HttpResponse::newHttpJsonResponse(body));return;}auto name=(*json)["name"].asString();auto identifier=(*json)["identifier"].asString();auto id=uuid();if(!database_.execute("INSERT INTO contacts(id,user_id,contact_name,contact_identifier,created_at) VALUES('"+id+"','local','"+escapeSql(name)+"','"+escapeSql(identifier)+"','"+nowUtc()+"');")){Json::Value body;body["error"]="Contact already exists";callback(drogon::HttpResponse::newHttpJsonResponse(body));return;}Json::Value body;body["id"]=id;body["name"]=name;body["identifier"]=identifier;callback(drogon::HttpResponse::newHttpJsonResponse(body));
+  }, {drogon::Get,drogon::Post});
+
+  drogon::app().registerHandler("/api/v1/activity", [this](const drogon::HttpRequestPtr&, std::function<void(const drogon::HttpResponsePtr&)>&& callback) {
+    auto rows=database_.query("SELECT original_name,created_at FROM files ORDER BY created_at DESC LIMIT 50;");Json::Value activity(Json::arrayValue);for(const auto& row:rows){Json::Value item;item["type"]="upload";item["title"]="Uploaded "+row[0];item["created_at"]=row[1];activity.append(item);}callback(drogon::HttpResponse::newHttpJsonResponse(activity));
+  }, {drogon::Get});
 }
